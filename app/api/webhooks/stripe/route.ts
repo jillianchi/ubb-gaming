@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { notifyBillingRefresh } from "@/lib/billing-notify";
+import { createCreditGrantForTopupPayment, isGamingTopupPaymentIntent } from "@/lib/credit-grant-from-topup-payment";
 import { getStripe } from "@/lib/stripe-server";
 
 export const runtime = "nodejs";
@@ -30,6 +31,19 @@ export async function POST(request: Request) {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     return NextResponse.json({ error: `Webhook signature verification failed: ${message}` }, { status: 400 });
+  }
+
+  if (event.type === "payment_intent.succeeded") {
+    const raw = event.data.object as Stripe.PaymentIntent;
+    if (isGamingTopupPaymentIntent(raw)) {
+      const pi = await stripe.paymentIntents.retrieve(raw.id);
+      try {
+        await createCreditGrantForTopupPayment(stripe, pi);
+      } catch (e) {
+        console.error("credit grant for top-up payment", e);
+      }
+      notifyBillingRefresh();
+    }
   }
 
   if (REFRESH_ON.has(event.type)) {

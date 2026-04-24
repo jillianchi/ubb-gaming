@@ -1,18 +1,15 @@
 import { NextResponse } from "next/server";
+import { getCadencePreviewSubtotalCents } from "@/lib/cadence-invoice-preview";
+import { getMeteredCreditCents } from "@/lib/metered-credit-balance";
+import { getTotalNonVoidMeteredCreditIssuedCents } from "@/lib/metered-credit-issued-cents";
 import { getStripe } from "@/lib/stripe-server";
 
 export const runtime = "nodejs";
 
-function creditGrantId(): string | undefined {
-  return (
-    process.env.NEXT_PUBLIC_STRIPE_CREDIT_GRANT_ID ||
-    process.env.STRIPE_CREDIT_GRANT_ID ||
-    undefined
-  );
-}
-
 export async function GET(req: Request) {
-  const customerId = new URL(req.url).searchParams.get("customerId");
+  const { searchParams } = new URL(req.url);
+  const customerId = searchParams.get("customerId");
+  const cadenceId = searchParams.get("cadenceId");
 
   if (!customerId) {
     return NextResponse.json({ error: "customerId is required" }, { status: 400 });
@@ -20,28 +17,26 @@ export async function GET(req: Request) {
 
   try {
     const stripe = getStripe();
-
-    const grantId = creditGrantId();
-    const summary = await stripe.billing.creditBalanceSummaries.retrieve({
-      customer: customerId,
-      filter: grantId
-        ? { type: "credit_grant", credit_grant: grantId }
-        : {
-            type: "applicability_scope",
-            applicability_scope: { price_type: "metered" },
-          },
-    });
-
-    let cents = 0;
-    for (const b of summary.balances) {
-      const v = b.available_balance?.monetary?.value;
-      if (typeof v === "number") cents += v;
-    }
-
-    return NextResponse.json({
+    const cents = await getMeteredCreditCents(stripe, customerId);
+    const base = {
       balance: cents / 100,
       currency: "sgd" as const,
-    });
+    };
+
+    if (cadenceId) {
+      const [subCents, poolCents] = await Promise.all([
+        getCadencePreviewSubtotalCents(customerId, cadenceId),
+        getTotalNonVoidMeteredCreditIssuedCents(stripe, customerId),
+      ]);
+      return NextResponse.json({
+        ...base,
+        cadence_subtotal_sgd: subCents / 100,
+        /** Sum of non-void metered credit grants (prepaid cap for the play gate). */
+        prepaid_pool_sgd: poolCents / 100,
+      });
+    }
+
+    return NextResponse.json(base);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Unknown error";
     return NextResponse.json({ error: message }, { status: 500 });

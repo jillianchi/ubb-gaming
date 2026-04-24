@@ -1,5 +1,5 @@
 /**
- * Add another ERP demo driver: new Stripe Customer + billing profile + cadence + subscribe
+ * Add another gaming UBB player: new Stripe Customer + billing profile + cadence + subscribe
  * to an **existing** pricing plan from a prior `npm run setup`.
  *
  * Run: npm run add-customer
@@ -9,9 +9,9 @@
  *   NEXT_PUBLIC_STRIPE_PRICING_PLAN_ID   (or STRIPE_PRICING_PLAN_ID) — from first setup output
  *
  * Optional (defaults shown):
- *   DRIVER_NAME=Jane Doe
- *   DRIVER_EMAIL=jane.doe.erp.demo@example.com
- *   DRIVER_VEHICLE=SG9999B
+ *   PLAYER_NAME=Jane Chen
+ *   PLAYER_EMAIL=jane.ubb.demo@example.com
+ *   GAMERTAG=PixelJane
  */
 import { config as loadEnv } from "dotenv";
 import { resolve } from "node:path";
@@ -42,9 +42,9 @@ async function main() {
   const stripe = new Stripe(requireEnv("STRIPE_SECRET_KEY"), { typescript: true });
   const planId = pricingPlanIdFromEnv();
 
-  const driverName = process.env.DRIVER_NAME ?? "Jane Doe";
-  const driverEmail = process.env.DRIVER_EMAIL ?? "jane.doe.erp.demo@example.com";
-  const driverVehicle = process.env.DRIVER_VEHICLE ?? "SG9999B";
+  const playerName = process.env.PLAYER_NAME ?? "Jane Chen";
+  const playerEmail = process.env.PLAYER_EMAIL ?? "jane.ubb.demo@example.com";
+  const gamertag = process.env.GAMERTAG ?? "PixelJane";
 
   console.log(`Using Stripe-Version ${STRIPE_UBB_PREVIEW} for /v2 billing resources.\n`);
   console.log(`Pricing plan: ${planId}`);
@@ -62,11 +62,11 @@ async function main() {
   console.log(`Pricing plan live version: ${pricingPlanVersion}\n`);
 
   const customer = await stripe.customers.create({
-    name: driverName,
-    metadata: { vehicle: driverVehicle },
-    email: driverEmail,
+    name: playerName,
+    metadata: { gamertag },
+    email: playerEmail,
   });
-  console.log(`Customer: ${customer.id} (${driverName} · ${driverVehicle})`);
+  console.log(`Customer: ${customer.id} (${playerName} · @${gamertag})`);
 
   const billingProfile = (await stripeV2Post<Record<string, unknown>>(
     stripe,
@@ -80,7 +80,7 @@ async function main() {
     "/v2/billing/collection_settings",
     {
       collection_method: "send_invoice",
-      display_name: "ERP demo — invoice collection",
+      display_name: "Gaming UBB demo — invoice collection",
     },
   )) as { id: string; live_version?: string };
   console.log(`Collection setting: ${collectionSetting.id}`);
@@ -137,11 +137,13 @@ async function main() {
   await stripeV2Post(stripe, `/v2/billing/intents/${billingIntent.id}/commit`, {});
   console.log("Committed billing intent (send_invoice — no PaymentIntent).\n");
 
-  console.log("--- Switch the demo app to this driver (replace in .env.local, then restart npm run dev) ---\n");
+  console.log("--- Point the app at this player (replace in .env.local, then restart npm run dev) ---\n");
   console.log(`NEXT_PUBLIC_STRIPE_CUSTOMER_ID=${customer.id}`);
   console.log(`NEXT_PUBLIC_STRIPE_BILLING_CADENCE_ID=${cadence.id}`);
   console.log("\n(Meter IDs and NEXT_PUBLIC_STRIPE_PRICING_PLAN_ID stay the same as your existing setup.)\n");
-  console.log(`Optional: set vehicle label in app — Customer metadata vehicle=${driverVehicle}, name=${driverName}\n`);
+  console.log(
+    `Optional: set labels in the UI — metadata gamertag=${gamertag}, name=${playerName}\n`,
+  );
 }
 
 main().catch((err) => {

@@ -1,3 +1,4 @@
+/* Bare import: `../node_modules/...` breaks when the bundler rewrites `from` under `.next/` → ENOENT on `.next/node_modules/...`. */
 @import "tailwindcss";
 
 :root {

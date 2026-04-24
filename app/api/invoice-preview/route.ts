@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { segmentByKey } from "@/lib/erp-config";
+import { segmentByKey } from "@/lib/gaming-config";
 import { meterIdsFromEnv } from "@/lib/meter-env";
 import { STRIPE_INVOICE_PREVIEW_API_VERSION } from "@/lib/stripe-ubb-config";
 import { getStripe } from "@/lib/stripe-server";
@@ -22,14 +22,14 @@ function utcMonthStartTs(nowSec: number): number {
   return Math.floor(Date.UTC(y, m, 1, 0, 0, 0) / 1000);
 }
 
-async function sumAggregatedKm(
+async function sumAggregatedPlayHours(
   stripe: Stripe,
   meterId: string,
   customerId: string,
   start_time: number,
   end_time: number,
 ): Promise<number> {
-  let km = 0;
+  let hours = 0;
   let starting_after: string | undefined;
   for (;;) {
     const page = await stripe.billing.meters.listEventSummaries(meterId, {
@@ -40,14 +40,14 @@ async function sumAggregatedKm(
       ...(starting_after ? { starting_after } : {}),
     });
     for (const row of page.data) {
-      km += row.aggregated_value;
+      hours += row.aggregated_value;
     }
     if (!page.has_more) break;
     const last = page.data[page.data.length - 1];
     if (!last) break;
     starting_after = last.id;
   }
-  return km;
+  return hours;
 }
 
 /** Build line rows from Stripe invoice preview (cadence period) — matches Dashboard upcoming invoice. */
@@ -88,13 +88,19 @@ async function lineItemsFromMetersFallback(
   const meters = meterIdsFromEnv();
   for (const { key, meterId } of meters) {
     const seg = segmentByKey(key);
-    const km = await sumAggregatedKm(stripe, meterId, customerId, start_time, end_time);
-    const unitCents = Math.round(seg.ratePerKm * 100);
-    const amountCents = Math.round(km * unitCents);
+    const h = await sumAggregatedPlayHours(
+      stripe,
+      meterId,
+      customerId,
+      start_time,
+      end_time,
+    );
+    const unitCents = Math.round(seg.ratePerPlayHour * 100);
+    const amountCents = Math.round(h * unitCents);
     line_items.push({
       description: seg.label,
       amount: amountCents / 100,
-      quantity: km > 0 ? km : null,
+      quantity: h > 0 ? h : null,
       unit_amount: unitCents / 100,
     });
   }
@@ -146,7 +152,12 @@ export async function GET(req: Request) {
           { status: 500 },
         );
       }
-      line_items = await lineItemsFromMetersFallback(stripe, customerId, start_time, end_time);
+      line_items = await lineItemsFromMetersFallback(
+        stripe,
+        customerId,
+        start_time,
+        end_time,
+      );
     }
 
     const subtotal = (invoice.subtotal ?? 0) / 100;

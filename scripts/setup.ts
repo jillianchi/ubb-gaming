@@ -8,7 +8,7 @@
 import { config as loadEnv } from "dotenv";
 import { resolve } from "node:path";
 import Stripe from "stripe";
-import { ROAD_SEGMENTS, type RoadSegment } from "../lib/erp-config";
+import { PLAY_SEGMENTS, type PlaySegment } from "../lib/gaming-config";
 import { meterIdEnvName } from "../lib/meter-env";
 import { STRIPE_UBB_PREVIEW } from "../lib/stripe-ubb-config";
 import { stripeV2Get, stripeV2Post } from "../lib/stripe-v2-json";
@@ -22,12 +22,12 @@ function requireEnv(name: string): string {
   return v;
 }
 
-async function createRoadMeter(
+async function createPlayMeter(
   stripe: Stripe,
-  segment: RoadSegment,
+  segment: PlaySegment,
 ): Promise<Stripe.Billing.Meter> {
   return stripe.billing.meters.create({
-    display_name: `ERP 2.0 — ${segment.label}`,
+    display_name: `Gaming UBB — ${segment.label}`,
     event_name: segment.stripeEventName,
     default_aggregation: { formula: "sum" },
     customer_mapping: {
@@ -60,16 +60,16 @@ async function findActiveMeterByEventName(
   return null;
 }
 
-async function getOrCreateRoadMeter(
+async function getOrCreatePlayMeter(
   stripe: Stripe,
-  segment: RoadSegment,
+  segment: PlaySegment,
 ): Promise<Stripe.Billing.Meter> {
   const existing = await findActiveMeterByEventName(stripe, segment.stripeEventName);
   if (existing) {
     console.log(`Meter ${segment.key}: ${existing.id} (event_name=${existing.event_name}) [existing]`);
     return existing;
   }
-  const meter = await createRoadMeter(stripe, segment);
+  const meter = await createPlayMeter(stripe, segment);
   console.log(`Meter ${segment.key}: ${meter.id} (event_name=${meter.event_name}) [created]`);
   return meter;
 }
@@ -82,10 +82,10 @@ async function main() {
   let plan: { id: string };
   try {
     plan = (await stripeV2Post<Record<string, unknown>>(stripe, "/v2/billing/pricing_plans", {
-      display_name: "ERP 2.0 Road UBB (Advanced)",
+      display_name: "Gaming UBB (Advanced)",
       currency: "sgd",
       tax_behavior: "exclusive",
-      metadata: { demo: "erp2_ubb_pricing_plan" },
+      metadata: { demo: "gaming_ubb_pricing_plan" },
     })) as { id: string };
   } catch (e) {
     const err = e as { message?: string; raw?: { message?: string; request_log_url?: string } };
@@ -107,7 +107,7 @@ async function main() {
   console.log(`Pricing plan: ${plan.id}`);
 
   const rateCard = (await stripeV2Post<Record<string, unknown>>(stripe, "/v2/billing/rate_cards", {
-    display_name: "Road usage (all segments)",
+    display_name: "Play time by game mode (all segments)",
     service_interval: "month",
     service_interval_count: 1,
     currency: "sgd",
@@ -116,28 +116,31 @@ async function main() {
   console.log(`Rate card: ${rateCard.id}`);
 
   const meters: Stripe.Billing.Meter[] = [];
-  for (const segment of ROAD_SEGMENTS) {
-    meters.push(await getOrCreateRoadMeter(stripe, segment));
+  for (const segment of PLAY_SEGMENTS) {
+    meters.push(await getOrCreatePlayMeter(stripe, segment));
   }
 
+  /** `lookup_key` is unique per account. Each `npm run setup` creates a new rate card, so we key by rate card
+   *  to avoid `lookup_key_already_used` on repeat runs (meters are still reused by `event_name`). */
   const meteredItemIds: string[] = [];
-  for (let i = 0; i < ROAD_SEGMENTS.length; i++) {
-    const segment = ROAD_SEGMENTS[i]!;
+  for (let i = 0; i < PLAY_SEGMENTS.length; i++) {
+    const segment = PLAY_SEGMENTS[i]!;
     const meter = meters[i]!;
+    const lookupKey = `ubb_gaming_${segment.key}_${rateCard.id}`.replace(/[^a-zA-Z0-9_]/g, "_");
     const mi = (await stripeV2Post<Record<string, unknown>>(stripe, "/v2/billing/metered_items", {
       display_name: segment.label,
       meter: meter.id,
-      lookup_key: `erp_road_${segment.key}`,
+      lookup_key: lookupKey,
     })) as { id: string };
     meteredItemIds.push(mi.id);
-    console.log(`Metered item ${segment.key}: ${mi.id}`);
+    console.log(`Metered item ${segment.key}: ${mi.id} (lookup_key=${lookupKey})`);
 
-    const unitAmount = String(Math.round(segment.ratePerKm * 100));
+    const unitAmount = String(Math.round(segment.ratePerPlayHour * 100));
     await stripeV2Post(stripe, `/v2/billing/rate_cards/${rateCard.id}/rates`, {
       metered_item: mi.id,
       unit_amount: unitAmount,
     });
-    console.log(`  Rate attached: ${unitAmount}¢ SGD / km`);
+    console.log(`  Rate attached: ${unitAmount}¢ SGD / h`);
   }
 
   const rcFull = (await stripeV2Get<Record<string, unknown>>(
@@ -156,7 +159,7 @@ async function main() {
       id: rateCard.id,
       version: rateCardVersion,
     },
-    metadata: { component: "road_usage_rates" },
+    metadata: { component: "gaming_play_rates" },
   });
   console.log("Attached rate card to pricing plan.");
 
@@ -174,9 +177,9 @@ async function main() {
   console.log(`Pricing plan live version: ${pricingPlanVersion}`);
 
   const customer = await stripe.customers.create({
-    name: "Gary Tan",
-    metadata: { vehicle: "SGA6789B" },
-    email: "gary@example.com",
+    name: "Gamer Tan",
+    metadata: { gamertag: "gamer123" },
+    email: "gamer@example.com",
   });
   console.log(`Customer: ${customer.id}`);
 
@@ -192,7 +195,7 @@ async function main() {
     "/v2/billing/collection_settings",
     {
       collection_method: "send_invoice",
-      display_name: "ERP demo — invoice collection",
+      display_name: "Gaming UBB demo — invoice collection",
     },
   )) as { id: string; live_version?: string };
   console.log(`Collection setting: ${collectionSetting.id}`);
@@ -258,8 +261,8 @@ async function main() {
   console.log(`NEXT_PUBLIC_STRIPE_CUSTOMER_ID=${customer.id}`);
   console.log(`NEXT_PUBLIC_STRIPE_BILLING_CADENCE_ID=${cadence.id}`);
   console.log(`NEXT_PUBLIC_STRIPE_PRICING_PLAN_ID=${plan.id}`);
-  for (let i = 0; i < ROAD_SEGMENTS.length; i++) {
-    const seg = ROAD_SEGMENTS[i]!;
+  for (let i = 0; i < PLAY_SEGMENTS.length; i++) {
+    const seg = PLAY_SEGMENTS[i]!;
     console.log(`${meterIdEnvName(seg.key)}=${meters[i]!.id}`);
   }
   console.log("\n--- End .env.local ---\n");

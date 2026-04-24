@@ -1,6 +1,6 @@
-# UBB x ERP 2.0 demo
+# UBB gaming demo
 
-A small **Next.js** app that simulates **Electronic Road Pricing (ERP) 2.0**–style usage (vehicle, road segment, metered “driving”) and wires it to **Stripe advanced usage-based billing**: **pricing plans**, **meter events**, **billing cadence**, **credit grants** (top-ups), and **invoice preview** for the cadence.
+A small **Next.js** app that simulates **usage-based play time** (game mode × peak/off-peak, metered **play hours**) and wires it to **Stripe advanced usage-based billing**: **pricing plans**, **meter events**, **billing cadence**, **credit grants** (top-ups), and **invoice preview** for the cadence.
 
 Use a Stripe account with **[pricing plans / advanced UBB](https://docs.stripe.com/billing/subscriptions/usage-based/pricing-plans)** enabled (sandbox recommended for `/v2` flows).
 
@@ -39,6 +39,10 @@ Use a Stripe account with **[pricing plans / advanced UBB](https://docs.stripe.c
 
 ## Repo layout (high level)
 
-- **`app/`** — UI (`erp-demo-client.tsx`) and **`app/api/*`** routes (balance, drive/meter, invoice preview, credits, webhooks, billing SSE).
-- **`lib/`** — Stripe server helpers, ERP road segment config, meter window helpers.
-- **`scripts/setup.ts`** — one-shot Stripe provisioning; **`scripts/add-customer.ts`** — extra customers if needed.
+- **`app/`** — UI (`gaming-demo-client.tsx`) and **`app/api/*`** routes (balance, `POST /api/play` for metered play, invoice preview, credits, webhooks, billing SSE).
+- **`lib/`** — Stripe server helpers, game-mode segment config (`gaming-config.ts`), meter window helpers.
+- **`scripts/setup.ts`** — one-shot Stripe provisioning; **`scripts/add-customer.ts`** — extra players if needed.
+
+## Migrating from the prior ERP build
+
+Meters and customer-facing labels now use `game_usage_*` event names and `NEXT_PUBLIC_STRIPE_METER_ID_RANKED_PEAK` (etc.). Re-run **`npm run setup`** and replace meter IDs in `.env.local` if you were on the road-pricing version.
